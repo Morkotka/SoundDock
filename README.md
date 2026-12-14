@@ -15,7 +15,7 @@ Lightweight system tray utility for **Windows 10/11 (x64 & ARM64)** and **Linux 
 
 ### Windows 10 / Windows 11 (x64 & ARM64)
 1. Download & extract the repository from [github.com/Morkotka/SoundDock](https://github.com/Morkotka/SoundDock)
-2. Double-click `Install_SoundDock.bat`
+2. Double-click `Install_SoundDock.bat` or - **Pre-built binaries:** check [Releases](https://github.com/Morkotka/SoundDock/releases) or the latest [GitHub Actions](https://github.com/Morkotka/SoundDock/actions) build *(requires GitHub sign-in)*
 
 ### Linux (Ubuntu, Debian, Fedora, Arch, Mint)
 ```bash
