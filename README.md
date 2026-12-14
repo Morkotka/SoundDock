@@ -1,3 +1,4 @@
+[banner.jpg]
 # SoundDock
 
 Lightweight system tray utility for **Windows 10/11 (x64 & ARM64)** and **Linux (PulseAudio / PipeWire)** for one-click switching between audio output and input devices.
