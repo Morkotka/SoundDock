@@ -53,8 +53,14 @@ public sealed class SettingsService
     public void Save(AppSettings settings)
     {
         Current = settings;
-        var json = JsonSerializer.Serialize(settings, SerializerOptions);
-        File.WriteAllText(_configPath, json);
+        try
+        {
+            var json = JsonSerializer.Serialize(settings, SerializerOptions);
+            File.WriteAllText(_configPath, json);
+        }
+        catch
+        {
+        }
         UpdateStartupRegistry(settings.LaunchAtStartup);
     }
 

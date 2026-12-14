@@ -20,11 +20,11 @@ public partial class MainPanel : Window
     {
         InitializeComponent();
         DataContext = viewModel;
-        viewModel.RequestClose += (_, _) => Hide();
+        viewModel.RequestClose += (_, _) => HidePanel();
         Deactivated += (_, _) =>
         {
             _lastDeactivatedTicks = Environment.TickCount64;
-            Hide();
+            HidePanel();
         };
         SizeChanged += (_, _) =>
         {
@@ -56,7 +56,7 @@ public partial class MainPanel : Window
     {
         if (IsVisible)
         {
-            Hide();
+            HidePanel();
             return;
         }
 
@@ -78,7 +78,16 @@ public partial class MainPanel : Window
 
         if (DataContext is MainPanelViewModel vm)
         {
-            _ = vm.ReloadDevicesAsync();
+            vm.SetPanelOpen(true);
+        }
+    }
+
+    private void HidePanel()
+    {
+        Hide();
+        if (DataContext is MainPanelViewModel vm)
+        {
+            vm.SetPanelOpen(false);
         }
     }
 

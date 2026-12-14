@@ -14,6 +14,7 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
     private readonly IAudioDeviceService _audioService;
     private readonly SettingsService _settingsService;
     private readonly DispatcherTimer _reloadDebounceTimer;
+    private readonly DispatcherTimer _volumePollTimer;
 
     private List<AudioDevice> _cachedOutputs = [];
     private List<AudioDevice> _cachedInputs = [];
@@ -24,6 +25,8 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
     private int _hiddenCount;
     private string _activeDeviceSummary = "No active devices";
     private int _volumeApplyVersion;
+    private bool _isReloading;
+    private bool _reloadPending;
 
     public ObservableCollection<AudioDeviceViewModel> VisibleDevices { get; } = [];
 
@@ -123,7 +126,7 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
 
         _reloadDebounceTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromMilliseconds(140)
+            Interval = TimeSpan.FromMilliseconds(160)
         };
         _reloadDebounceTimer.Tick += async (_, _) =>
         {
@@ -131,11 +134,17 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
             await ReloadDevicesAsync();
         };
 
+        _volumePollTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(400)
+        };
+        _volumePollTimer.Tick += async (_, _) => await RefreshActiveVolumeAsync();
+
         SelectDeviceCommand = new RelayCommand(p =>
         {
             if (p is AudioDeviceViewModel device)
             {
-                SelectDevice(device);
+                _ = SelectDeviceAsync(device);
             }
         });
 
@@ -162,8 +171,20 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
         RestoreHiddenCommand = new RelayCommand(_ => RestoreAllHidden());
 
         _audioService.DevicesChanged += OnDevicesChanged;
-        _audioService.ActiveVolumeChanged += OnActiveVolumeChanged;
         _ = ReloadDevicesAsync();
+    }
+
+    public void SetPanelOpen(bool isOpen)
+    {
+        if (isOpen)
+        {
+            _volumePollTimer.Start();
+            _ = ReloadDevicesAsync();
+        }
+        else
+        {
+            _volumePollTimer.Stop();
+        }
     }
 
     public void ToggleDefaultOutputMute()
@@ -171,7 +192,11 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
         var defaultOut = _cachedOutputs.FirstOrDefault(d => d.IsDefault);
         if (defaultOut is not null)
         {
-            _ = Task.Run(() => _audioService.ToggleDeviceMute(defaultOut.Id));
+            _ = Task.Run(() =>
+            {
+                _audioService.ToggleDeviceMute(defaultOut.Id);
+                Application.Current?.Dispatcher.InvokeAsync(() => _ = RefreshActiveVolumeAsync());
+            });
         }
     }
 
@@ -180,7 +205,46 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
         var active = (IsInputTab ? _cachedInputs : _cachedOutputs).FirstOrDefault(d => d.IsDefault);
         if (active is not null)
         {
+            var nextMuted = !IsActiveMuted;
+            IsActiveMuted = nextMuted;
             _ = Task.Run(() => _audioService.ToggleDeviceMute(active.Id));
+        }
+    }
+
+    private async Task RefreshActiveVolumeAsync()
+    {
+        try
+        {
+            var isInput = IsInputTab;
+            var active = await Task.Run(() =>
+                isInput ? _audioService.GetDefaultInputDevice() : _audioService.GetDefaultOutputDevice());
+            if (active is null)
+            {
+                return;
+            }
+
+            var list = isInput ? _cachedInputs : _cachedOutputs;
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (string.Equals(list[i].Id, active.Id, StringComparison.OrdinalIgnoreCase))
+                {
+                    list[i] = list[i] with { Volume = active.Volume, IsMuted = active.IsMuted };
+                    break;
+                }
+            }
+
+            _suppressVolumeUpdate = true;
+            IsActiveMuted = active.IsMuted;
+            ActiveVolumePercent = active.IsMuted ? 0 : (int)Math.Round(active.Volume * 100);
+            _suppressVolumeUpdate = false;
+
+            if (!isInput)
+            {
+                UpdateSummary(active);
+            }
+        }
+        catch
+        {
         }
     }
 
@@ -208,17 +272,39 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
 
     public async Task ReloadDevicesAsync()
     {
-        var (outputs, inputs) = await Task.Run(() =>
-            (_audioService.GetOutputDevices().ToList(), _audioService.GetInputDevices().ToList()));
+        if (_isReloading)
+        {
+            _reloadPending = true;
+            return;
+        }
 
-        _cachedOutputs = outputs;
-        _cachedInputs = inputs;
+        _isReloading = true;
+        try
+        {
+            var (outputs, inputs) = await Task.Run(() =>
+                (_audioService.GetOutputDevices().ToList(), _audioService.GetInputDevices().ToList()));
 
-        ApplyVisibleList();
+            _cachedOutputs = outputs;
+            _cachedInputs = inputs;
 
-        var defaultOut = _cachedOutputs.FirstOrDefault(d => d.IsDefault);
-        UpdateSummary(defaultOut);
-        ActiveDeviceChanged?.Invoke(this, defaultOut);
+            ApplyVisibleList();
+
+            var defaultOut = _cachedOutputs.FirstOrDefault(d => d.IsDefault);
+            UpdateSummary(defaultOut);
+            ActiveDeviceChanged?.Invoke(this, defaultOut);
+        }
+        catch
+        {
+        }
+        finally
+        {
+            _isReloading = false;
+            if (_reloadPending)
+            {
+                _reloadPending = false;
+                _ = ReloadDevicesAsync();
+            }
+        }
     }
 
     private void ApplyVisibleList()
@@ -247,19 +333,22 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
         _suppressVolumeUpdate = false;
     }
 
-    private void SelectDevice(AudioDeviceViewModel target)
+    private async Task SelectDeviceAsync(AudioDeviceViewModel target)
     {
-        if (_audioService.SetDefaultDevice(target.Id))
+        try
         {
-            var list = IsInputTab ? _cachedInputs : _cachedOutputs;
+            var targetId = target.Id;
+            var isInput = IsInputTab;
+            var list = isInput ? _cachedInputs : _cachedOutputs;
+
             for (int i = 0; i < list.Count; i++)
             {
-                list[i] = list[i] with { IsDefault = string.Equals(list[i].Id, target.Id, StringComparison.OrdinalIgnoreCase) };
+                list[i] = list[i] with { IsDefault = string.Equals(list[i].Id, targetId, StringComparison.OrdinalIgnoreCase) };
             }
 
             foreach (var item in VisibleDevices)
             {
-                item.IsDefault = string.Equals(item.Id, target.Id, StringComparison.OrdinalIgnoreCase);
+                item.IsDefault = string.Equals(item.Id, targetId, StringComparison.OrdinalIgnoreCase);
             }
 
             var active = list.FirstOrDefault(d => d.IsDefault);
@@ -268,7 +357,7 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
             ActiveVolumePercent = active is null ? 0 : (active.IsMuted ? 0 : (int)Math.Round(active.Volume * 100));
             _suppressVolumeUpdate = false;
 
-            if (!IsInputTab)
+            if (!isInput)
             {
                 UpdateSummary(active);
                 ActiveDeviceChanged?.Invoke(this, active);
@@ -278,10 +367,15 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
             {
                 RequestClose?.Invoke(this, EventArgs.Empty);
             }
+
+            var ok = await Task.Run(() => _audioService.SetDefaultDevice(targetId));
+            if (!ok)
+            {
+                await ReloadDevicesAsync();
+            }
         }
-        else
+        catch
         {
-            _ = ReloadDevicesAsync();
         }
     }
 
@@ -292,42 +386,6 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
             _reloadDebounceTimer.Stop();
             _reloadDebounceTimer.Start();
         });
-    }
-
-    private void OnActiveVolumeChanged(object? sender, (string DeviceId, float Volume, bool IsMuted) e)
-    {
-        Application.Current?.Dispatcher.InvokeAsync(() =>
-        {
-            UpdateCachedVolume(_cachedOutputs, e.DeviceId, e.Volume, e.IsMuted);
-            UpdateCachedVolume(_cachedInputs, e.DeviceId, e.Volume, e.IsMuted);
-
-            var current = (IsInputTab ? _cachedInputs : _cachedOutputs).FirstOrDefault(d => d.IsDefault);
-            if (current is not null && string.Equals(current.Id, e.DeviceId, StringComparison.OrdinalIgnoreCase))
-            {
-                _suppressVolumeUpdate = true;
-                IsActiveMuted = e.IsMuted;
-                ActiveVolumePercent = e.IsMuted ? 0 : (int)Math.Round(e.Volume * 100);
-                _suppressVolumeUpdate = false;
-            }
-
-            var defaultOut = _cachedOutputs.FirstOrDefault(d => d.IsDefault);
-            if (defaultOut is not null && string.Equals(defaultOut.Id, e.DeviceId, StringComparison.OrdinalIgnoreCase))
-            {
-                UpdateSummary(defaultOut);
-            }
-        });
-    }
-
-    private static void UpdateCachedVolume(List<AudioDevice> list, string deviceId, float volume, bool isMuted)
-    {
-        for (int i = 0; i < list.Count; i++)
-        {
-            if (string.Equals(list[i].Id, deviceId, StringComparison.OrdinalIgnoreCase))
-            {
-                list[i] = list[i] with { Volume = volume, IsMuted = isMuted };
-                break;
-            }
-        }
     }
 
     private void UpdateSummary(AudioDevice? device)
@@ -346,8 +404,8 @@ public sealed class MainPanelViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        _volumePollTimer.Stop();
         _reloadDebounceTimer.Stop();
         _audioService.DevicesChanged -= OnDevicesChanged;
-        _audioService.ActiveVolumeChanged -= OnActiveVolumeChanged;
     }
 }

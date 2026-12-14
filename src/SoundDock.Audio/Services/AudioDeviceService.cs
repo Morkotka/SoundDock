@@ -11,240 +11,170 @@ public sealed class AudioDeviceService : IAudioDeviceService, IMMNotificationCli
     private static readonly PropertyKey FormFactorPropertyKey = new(
         new Guid("1da5d803-d492-4edd-8c23-e0c0ffee7f0e"), 0);
 
-    private readonly MMDeviceEnumerator _enumerator;
-    private readonly IPolicyConfig _policyConfig;
-    private readonly object _gate = new();
-    private MMDevice? _watchedOutput;
-    private MMDevice? _watchedInput;
-    private bool _disposed;
+    private readonly MMDeviceEnumerator? _notificationEnumerator;
+    private volatile bool _disposed;
 
     public event EventHandler? DevicesChanged;
-    public event EventHandler<(string DeviceId, float Volume, bool IsMuted)>? ActiveVolumeChanged;
 
     public AudioDeviceService()
     {
-        _enumerator = new MMDeviceEnumerator();
-        _policyConfig = (IPolicyConfig)new PolicyConfigClient();
-        _enumerator.RegisterEndpointNotificationCallback(this);
-        RefreshVolumeWatchers();
+        try
+        {
+            _notificationEnumerator = new MMDeviceEnumerator();
+            _notificationEnumerator.RegisterEndpointNotificationCallback(this);
+        }
+        catch
+        {
+            _notificationEnumerator?.Dispose();
+            _notificationEnumerator = null;
+        }
     }
 
     public IReadOnlyList<AudioDevice> GetOutputDevices() => EnumerateDevices(DataFlow.Render);
 
     public IReadOnlyList<AudioDevice> GetInputDevices() => EnumerateDevices(DataFlow.Capture);
 
-    public AudioDevice? GetDefaultOutputDevice()
-    {
-        lock (_gate)
-        {
-            if (_disposed)
-            {
-                return null;
-            }
+    public AudioDevice? GetDefaultOutputDevice() => GetDefaultDevice(DataFlow.Render);
 
-            try
-            {
-                using var endpoint = _enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
-                return BuildDeviceModel(endpoint, endpoint.ID, isInput: false);
-            }
-            catch (COMException)
-            {
-                return null;
-            }
+    public AudioDevice? GetDefaultInputDevice() => GetDefaultDevice(DataFlow.Capture);
+
+    private AudioDevice? GetDefaultDevice(DataFlow flow)
+    {
+        if (_disposed)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
+            return BuildDeviceModel(endpoint, endpoint.ID, isInput: flow == DataFlow.Capture);
+        }
+        catch
+        {
+            return null;
         }
     }
 
     public bool SetDefaultDevice(string deviceId)
     {
-        if (string.IsNullOrWhiteSpace(deviceId))
+        if (_disposed || string.IsNullOrWhiteSpace(deviceId))
         {
             return false;
         }
 
-        lock (_gate)
+        IPolicyConfig? policyConfig = null;
+        try
         {
-            if (_disposed)
-            {
-                return false;
-            }
-
-            try
-            {
-                Marshal.ThrowExceptionForHR(_policyConfig.SetDefaultEndpoint(deviceId, Role.Console));
-                Marshal.ThrowExceptionForHR(_policyConfig.SetDefaultEndpoint(deviceId, Role.Multimedia));
-                Marshal.ThrowExceptionForHR(_policyConfig.SetDefaultEndpoint(deviceId, Role.Communications));
-                RefreshVolumeWatchers();
-                return true;
-            }
-            catch (Exception ex) when (ex is COMException or ArgumentException)
+            policyConfig = (IPolicyConfig)new PolicyConfigClient();
+            Marshal.ThrowExceptionForHR(policyConfig.SetDefaultEndpoint(deviceId, Role.Console));
+            Marshal.ThrowExceptionForHR(policyConfig.SetDefaultEndpoint(deviceId, Role.Multimedia));
+            Marshal.ThrowExceptionForHR(policyConfig.SetDefaultEndpoint(deviceId, Role.Communications));
+            return true;
+        }
+        catch
+        {
+            if (!_disposed)
             {
                 DevicesChanged?.Invoke(this, EventArgs.Empty);
-                return false;
+            }
+            return false;
+        }
+        finally
+        {
+            if (policyConfig is not null && Marshal.IsComObject(policyConfig))
+            {
+                Marshal.ReleaseComObject(policyConfig);
             }
         }
     }
 
     public void SetDeviceVolume(string deviceId, float volume)
     {
-        if (string.IsNullOrWhiteSpace(deviceId))
+        if (_disposed || string.IsNullOrWhiteSpace(deviceId))
         {
             return;
         }
 
-        lock (_gate)
+        try
         {
-            if (_disposed)
+            using var enumerator = new MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDevice(deviceId);
+            var clamped = Math.Clamp(volume, 0f, 1f);
+            endpoint.AudioEndpointVolume.MasterVolumeLevelScalar = clamped;
+            if (clamped > 0f && endpoint.AudioEndpointVolume.Mute)
             {
-                return;
+                endpoint.AudioEndpointVolume.Mute = false;
             }
-
-            try
-            {
-                using var endpoint = _enumerator.GetDevice(deviceId);
-                var clamped = Math.Clamp(volume, 0f, 1f);
-                endpoint.AudioEndpointVolume.MasterVolumeLevelScalar = clamped;
-                if (clamped > 0f && endpoint.AudioEndpointVolume.Mute)
-                {
-                    endpoint.AudioEndpointVolume.Mute = false;
-                }
-            }
-            catch (COMException)
-            {
-            }
+        }
+        catch
+        {
         }
     }
 
     public void ToggleDeviceMute(string deviceId)
     {
-        if (string.IsNullOrWhiteSpace(deviceId))
-        {
-            return;
-        }
-
-        lock (_gate)
-        {
-            if (_disposed)
-            {
-                return;
-            }
-
-            try
-            {
-                using var endpoint = _enumerator.GetDevice(deviceId);
-                endpoint.AudioEndpointVolume.Mute = !endpoint.AudioEndpointVolume.Mute;
-            }
-            catch (COMException)
-            {
-            }
-        }
-    }
-
-    private void RefreshVolumeWatchers()
-    {
-        DetachWatcher(ref _watchedOutput, OnOutputVolumeNotification);
-        DetachWatcher(ref _watchedInput, OnInputVolumeNotification);
-
-        _watchedOutput = AttachWatcher(DataFlow.Render, OnOutputVolumeNotification);
-        _watchedInput = AttachWatcher(DataFlow.Capture, OnInputVolumeNotification);
-    }
-
-    private MMDevice? AttachWatcher(DataFlow flow, AudioEndpointVolumeNotificationDelegate handler)
-    {
-        try
-        {
-            var device = _enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
-            device.AudioEndpointVolume.OnVolumeNotification += handler;
-            return device;
-        }
-        catch (COMException)
-        {
-            return null;
-        }
-    }
-
-    private static void DetachWatcher(ref MMDevice? device, AudioEndpointVolumeNotificationDelegate handler)
-    {
-        if (device is null)
+        if (_disposed || string.IsNullOrWhiteSpace(deviceId))
         {
             return;
         }
 
         try
         {
-            device.AudioEndpointVolume.OnVolumeNotification -= handler;
+            using var enumerator = new MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDevice(deviceId);
+            endpoint.AudioEndpointVolume.Mute = !endpoint.AudioEndpointVolume.Mute;
         }
-        catch (COMException)
+        catch
         {
-        }
-
-        device.Dispose();
-        device = null;
-    }
-
-    private void OnOutputVolumeNotification(AudioVolumeNotificationData data)
-    {
-        var id = _watchedOutput?.ID;
-        if (!string.IsNullOrEmpty(id))
-        {
-            ActiveVolumeChanged?.Invoke(this, (id, data.MasterVolume, data.Muted));
-        }
-    }
-
-    private void OnInputVolumeNotification(AudioVolumeNotificationData data)
-    {
-        var id = _watchedInput?.ID;
-        if (!string.IsNullOrEmpty(id))
-        {
-            ActiveVolumeChanged?.Invoke(this, (id, data.MasterVolume, data.Muted));
         }
     }
 
     private IReadOnlyList<AudioDevice> EnumerateDevices(DataFlow flow)
     {
-        lock (_gate)
+        if (_disposed)
         {
-            if (_disposed)
-            {
-                return [];
-            }
+            return [];
+        }
 
-            var isInput = flow == DataFlow.Capture;
-            var defaultId = TryReadDefaultEndpointId(flow);
-            var devices = new List<AudioDevice>();
+        var isInput = flow == DataFlow.Capture;
+        var devices = new List<AudioDevice>();
 
-            try
+        try
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            var defaultId = TryReadDefaultEndpointId(enumerator, flow);
+            var endpoints = enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active);
+            foreach (var endpoint in endpoints)
             {
-                var endpoints = _enumerator.EnumerateAudioEndPoints(flow, DeviceState.Active);
-                foreach (var endpoint in endpoints)
+                using (endpoint)
                 {
-                    using (endpoint)
+                    try
                     {
-                        try
-                        {
-                            devices.Add(BuildDeviceModel(endpoint, defaultId, isInput));
-                        }
-                        catch (COMException)
-                        {
-                        }
+                        devices.Add(BuildDeviceModel(endpoint, defaultId, isInput));
+                    }
+                    catch
+                    {
                     }
                 }
             }
-            catch (COMException)
-            {
-            }
-
-            return devices;
         }
+        catch
+        {
+        }
+
+        return devices;
     }
 
-    private string? TryReadDefaultEndpointId(DataFlow flow)
+    private static string? TryReadDefaultEndpointId(MMDeviceEnumerator enumerator, DataFlow flow)
     {
         try
         {
-            using var endpoint = _enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
+            using var endpoint = enumerator.GetDefaultAudioEndpoint(flow, Role.Multimedia);
             return endpoint.ID;
         }
-        catch (COMException)
+        catch
         {
             return null;
         }
@@ -260,7 +190,7 @@ public sealed class AudioDeviceService : IAudioDeviceService, IMMNotificationCli
             volume = endpoint.AudioEndpointVolume.MasterVolumeLevelScalar;
             muted = endpoint.AudioEndpointVolume.Mute;
         }
-        catch (COMException)
+        catch
         {
         }
 
@@ -302,7 +232,7 @@ public sealed class AudioDeviceService : IAudioDeviceService, IMMNotificationCli
                 };
             }
         }
-        catch (COMException)
+        catch
         {
         }
 
@@ -322,33 +252,32 @@ public sealed class AudioDeviceService : IAudioDeviceService, IMMNotificationCli
 
     void IMMNotificationClient.OnDeviceStateChanged(string deviceId, DeviceState newState)
     {
-        lock (_gate)
+        if (!_disposed)
         {
-            if (!_disposed)
-            {
-                RefreshVolumeWatchers();
-            }
+            DevicesChanged?.Invoke(this, EventArgs.Empty);
         }
-        DevicesChanged?.Invoke(this, EventArgs.Empty);
     }
 
     void IMMNotificationClient.OnDeviceAdded(string pwstrDeviceId)
-        => DevicesChanged?.Invoke(this, EventArgs.Empty);
+    {
+        if (!_disposed)
+        {
+            DevicesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     void IMMNotificationClient.OnDeviceRemoved(string deviceId)
-        => DevicesChanged?.Invoke(this, EventArgs.Empty);
+    {
+        if (!_disposed)
+        {
+            DevicesChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
 
     void IMMNotificationClient.OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
     {
-        if (role == Role.Multimedia && (flow == DataFlow.Render || flow == DataFlow.Capture))
+        if (!_disposed && role == Role.Multimedia && (flow == DataFlow.Render || flow == DataFlow.Capture))
         {
-            lock (_gate)
-            {
-                if (!_disposed)
-                {
-                    RefreshVolumeWatchers();
-                }
-            }
             DevicesChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -359,26 +288,29 @@ public sealed class AudioDeviceService : IAudioDeviceService, IMMNotificationCli
 
     public void Dispose()
     {
-        lock (_gate)
+        if (_disposed)
         {
-            if (_disposed)
-            {
-                return;
-            }
+            return;
+        }
 
-            _disposed = true;
-            DetachWatcher(ref _watchedOutput, OnOutputVolumeNotification);
-            DetachWatcher(ref _watchedInput, OnInputVolumeNotification);
+        _disposed = true;
+        if (_notificationEnumerator is not null)
+        {
+            try
+            {
+                _notificationEnumerator.UnregisterEndpointNotificationCallback(this);
+            }
+            catch
+            {
+            }
 
             try
             {
-                _enumerator.UnregisterEndpointNotificationCallback(this);
+                _notificationEnumerator.Dispose();
             }
-            catch (COMException)
+            catch
             {
             }
-
-            _enumerator.Dispose();
         }
     }
 }

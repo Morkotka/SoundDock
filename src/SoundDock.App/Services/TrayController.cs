@@ -24,6 +24,7 @@ public sealed class TrayController : IDisposable
     private Icon? _currentIcon;
     private AudioDeviceType _lastDeviceType = AudioDeviceType.Speakers;
     private bool? _lastLightTaskbar;
+    private bool _isSettingsOpen;
 
     public TrayController(
         IServiceProvider services,
@@ -49,7 +50,7 @@ public sealed class TrayController : IDisposable
 
         _trayIcon.TrayMiddleMouseUp += (_, _) => _panelViewModel.ToggleDefaultOutputMute();
         _panelViewModel.ActiveDeviceChanged += OnActiveDeviceChanged;
-        _themeService.PaletteChanged += (_, _) => UpdateTrayIcon(_lastDeviceType);
+        _themeService.PaletteChanged += OnPaletteChanged;
 
         _themeManager.AttachWindowHook(_mainPanel);
 
@@ -77,7 +78,7 @@ public sealed class TrayController : IDisposable
         settingsItem.Click += (_, _) => OpenSettings();
 
         var exitItem = new MenuItem { Header = "Exit" };
-        exitItem.Click += (_, _) => Application.Current.Shutdown();
+        exitItem.Click += (_, _) => Application.Current?.Shutdown();
 
         menu.Items.Add(settingsItem);
         menu.Items.Add(new Separator());
@@ -92,14 +93,33 @@ public sealed class TrayController : IDisposable
 
     private void OpenSettings()
     {
-        var window = _services.GetRequiredService<SettingsWindow>();
-        window.ShowDialog();
+        if (_isSettingsOpen)
+        {
+            return;
+        }
+
+        _isSettingsOpen = true;
+        try
+        {
+            var window = _services.GetRequiredService<SettingsWindow>();
+            window.ShowDialog();
+        }
+        finally
+        {
+            _isSettingsOpen = false;
+        }
+    }
+
+    private void OnPaletteChanged(object? sender, ThemePalette palette)
+    {
+        UpdateTrayIcon(_lastDeviceType);
     }
 
     private void OnActiveDeviceChanged(object? sender, AudioDevice? device)
     {
         UpdateTrayIcon(device?.DeviceType ?? AudioDeviceType.Speakers);
-        _trayIcon.ToolTipText = $"SoundDock · {_panelViewModel.ActiveDeviceSummary}";
+        var tip = $"SoundDock · {_panelViewModel.ActiveDeviceSummary}";
+        _trayIcon.ToolTipText = tip.Length > 120 ? tip[..120] : tip;
     }
 
     private void UpdateTrayIcon(AudioDeviceType deviceType)
@@ -121,6 +141,7 @@ public sealed class TrayController : IDisposable
     public void Dispose()
     {
         _panelViewModel.ActiveDeviceChanged -= OnActiveDeviceChanged;
+        _themeService.PaletteChanged -= OnPaletteChanged;
         _trayIcon.Dispose();
         _currentIcon?.Dispose();
     }
