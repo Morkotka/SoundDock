@@ -23,7 +23,13 @@ Download [**Source ZIP**](https://github.com/Morkotka/SoundDock/archive/refs/hea
 chmod +x install_linux.sh
 ./install_linux.sh
 ```
+## Support the Project
 
+I'm really glad if you enjoyed using **SoundDock** and found it helpful! If you'd like to support further development, you can check out my Boosty page:
+
+- Creator page: [boosty.to/messter](https://boosty.to/messter/about)
+- Send a tip: [Donate via Boosty](https://boosty.to/messter/donate)
+- 
 ## License
 
 [MIT](LICENSE) — © 2026 Morkotka
