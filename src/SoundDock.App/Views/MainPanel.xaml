@@ -1,0 +1,250 @@
+<Window x:Class="SoundDock.App.Views.MainPanel"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SoundDock"
+        Width="340"
+        SizeToContent="Height"
+        MaxHeight="520"
+        WindowStyle="None"
+        Background="{DynamicResource PanelBackgroundBrush}"
+        ShowInTaskbar="False"
+        Topmost="True"
+        ResizeMode="NoResize">
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+    </Window.Resources>
+
+    <Border Padding="14"
+            Background="{DynamicResource PanelBackgroundBrush}"
+            BorderBrush="{DynamicResource PanelBorderBrush}"
+            BorderThickness="1">
+
+        <StackPanel>
+            <Grid Margin="0,0,0,10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="6" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0"
+                        Content="Output"
+                        Command="{Binding SwitchTabCommand}"
+                        CommandParameter="Output"
+                        Cursor="Hand"
+                        Padding="0,6"
+                        BorderThickness="1">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="{DynamicResource TileActiveBackgroundBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource TileActiveBorderBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="7"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsInputTab}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource TileIdleBackgroundBrush}" />
+                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                    <Setter Property="FontWeight" Value="Normal" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+
+                <Button Grid.Column="2"
+                        Content="Input"
+                        Command="{Binding SwitchTabCommand}"
+                        CommandParameter="Input"
+                        Cursor="Hand"
+                        Padding="0,6"
+                        BorderThickness="1">
+                    <Button.Style>
+                        <Style TargetType="Button">
+                            <Setter Property="Background" Value="{DynamicResource TileIdleBackgroundBrush}" />
+                            <Setter Property="BorderBrush" Value="Transparent" />
+                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                            <Setter Property="FontWeight" Value="Normal" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}"
+                                                BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="7"
+                                                Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsInputTab}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource TileActiveBackgroundBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource TileActiveBorderBrush}" />
+                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </Grid>
+
+            <Grid Margin="2,0,2,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="36" />
+                </Grid.ColumnDefinitions>
+                <Button Grid.Column="0"
+                        Command="{Binding ToggleMuteCommand}"
+                        Cursor="Hand"
+                        Margin="0,0,10,0"
+                        Padding="4"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        ToolTip="Mute / Unmute">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="Transparent" Padding="{TemplateBinding Padding}">
+                                <TextBlock Text="{Binding VolumeGlyph}"
+                                           FontFamily="Segoe MDL2 Assets"
+                                           FontSize="15"
+                                           VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsActiveMuted}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource AccentBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+                <Slider Grid.Column="1"
+                        Minimum="0"
+                        Maximum="100"
+                        IsMoveToPointEnabled="True"
+                        VerticalAlignment="Center"
+                        Value="{Binding ActiveVolumePercent, Mode=TwoWay}" />
+                <TextBlock Grid.Column="2"
+                           Text="{Binding ActiveVolumePercent, StringFormat={}{0}%}"
+                           FontSize="12"
+                           HorizontalAlignment="Right"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}" />
+            </Grid>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="360">
+                <ItemsControl ItemsSource="{Binding VisibleDevices}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Command="{Binding DataContext.SelectDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    CommandParameter="{Binding}"
+                                    Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"
+                                    Margin="0,0,0,6"
+                                    Cursor="Hand"
+                                    HorizontalContentAlignment="Stretch"
+                                    BorderThickness="0"
+                                    Background="Transparent">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Hide device"
+                                                  Command="{Binding PlacementTarget.Tag.HideDeviceCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="TileBorder"
+                                                Padding="12,10"
+                                                CornerRadius="8"
+                                                Background="{DynamicResource TileIdleBackgroundBrush}"
+                                                BorderThickness="1"
+                                                BorderBrush="Transparent">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <TextBlock Grid.Column="0"
+                                                           Text="{Binding Glyph}"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="18"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,0,12,0"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}"
+                                                               FontSize="13"
+                                                               FontWeight="Medium"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Subtitle}"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                </StackPanel>
+
+                                                <Ellipse x:Name="ActiveDot"
+                                                         Grid.Column="2"
+                                                         Width="8"
+                                                         Height="8"
+                                                         Margin="10,0,0,0"
+                                                         VerticalAlignment="Center"
+                                                         Fill="{DynamicResource AccentBrush}"
+                                                         Visibility="Collapsed" />
+                                            </Grid>
+                                        </Border>
+
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="TileBorder" Property="Background" Value="{DynamicResource TileHoverBackgroundBrush}" />
+                                            </Trigger>
+                                            <DataTrigger Binding="{Binding IsDefault}" Value="True">
+                                                <Setter TargetName="TileBorder" Property="Background" Value="{DynamicResource TileActiveBackgroundBrush}" />
+                                                <Setter TargetName="TileBorder" Property="BorderBrush" Value="{DynamicResource TileActiveBorderBrush}" />
+                                                <Setter TargetName="ActiveDot" Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <Button Content="{Binding RestoreHiddenText}"
+                    Command="{Binding RestoreHiddenCommand}"
+                    Visibility="{Binding HasHiddenDevices, Converter={StaticResource BoolToVis}}"
+                    Cursor="Hand"
+                    Margin="0,4,0,0"
+                    HorizontalAlignment="Right"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    FontSize="11"
+                    Foreground="{DynamicResource TextSecondaryBrush}" />
+        </StackPanel>
+    </Border>
+</Window>

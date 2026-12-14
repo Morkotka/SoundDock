@@ -1,0 +1,37 @@
+<Window x:Class="SoundDock.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="SoundDock — Settings"
+        Width="360"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        Background="{DynamicResource PanelBackgroundBrush}">
+
+    <StackPanel Margin="20">
+        <TextBlock Text="SoundDock Settings"
+                   FontSize="16"
+                   FontWeight="SemiBold"
+                   Foreground="{DynamicResource TextPrimaryBrush}"
+                   Margin="0,0,0,16" />
+
+        <CheckBox Content="Close panel after selecting a device"
+                  IsChecked="{Binding ClosePanelOnSelect}"
+                  Foreground="{DynamicResource TextPrimaryBrush}"
+                  Margin="0,0,0,10" />
+
+        <CheckBox Content="Launch at Windows startup"
+                  IsChecked="{Binding LaunchAtStartup}"
+                  Foreground="{DynamicResource TextPrimaryBrush}"
+                  Margin="0,0,0,20" />
+
+        <Button Content="Save"
+                Command="{Binding SaveCommand}"
+                Padding="18,8"
+                HorizontalAlignment="Right"
+                Background="{DynamicResource AccentBrush}"
+                Foreground="White"
+                BorderThickness="0"
+                Cursor="Hand" />
+    </StackPanel>
+</Window>

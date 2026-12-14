@@ -1,0 +1,41 @@
+name: Build SoundDock
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Restore dependencies
+        run: dotnet restore src/SoundDock.App/SoundDock.App.csproj -r win-x64
+
+      - name: Build solution
+        run: dotnet build src/SoundDock.App/SoundDock.App.csproj --configuration Release --no-restore -r win-x64
+
+      - name: Publish application
+        run: >
+          dotnet publish src/SoundDock.App/SoundDock.App.csproj
+          --configuration Release
+          --runtime win-x64
+          --self-contained false
+          --no-restore
+          --output ./publish
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SoundDock-win-x64
+          path: ./publish/
