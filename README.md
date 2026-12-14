@@ -29,7 +29,7 @@ I'm really glad if you enjoyed using **SoundDock** and found it helpful! If you'
 
 - Creator page: [boosty.to/messter](https://boosty.to/messter/about)
 - Send a tip: [Donate via Boosty](https://boosty.to/messter/donate)
-- 
+  
 ## License
 
 [MIT](LICENSE) — © 2026 Morkotka
